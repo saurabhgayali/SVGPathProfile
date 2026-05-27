@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Variable Width Brush Designer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #f8fafc;
+            color: #1e293b;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        canvas {
+            touch-action: none;
+            cursor: crosshair;
+            background-color: white;
+        }
+        .panel {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+            border: 1px solid #e2e8f0;
+        }
+        .profile-point {
+            cursor: ns-resize;
+            transition: fill 0.2s;
+        }
+        .profile-point:hover {
+            fill: #3b82f6;
+        }
+        .profile-point-fixed {
+            cursor: ns-resize;
+            fill: #000000 !important;
+        }
+        .custom-menu {
+            position: fixed;
+            z-index: 1000;
+            display: none;
+        }
+        input[type="range"] {
+            height: 6px;
+            border-radius: 3px;
+        }
+        .modal-overlay {
+            background: rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(4px);
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+    <!-- Header / Toolbar -->
+    <header class="h-14 flex items-center justify-between px-6 panel border-b shadow-sm z-10">
+        <div class="flex items-center gap-4">
+            <h1 class="font-bold text-blue-600 tracking-tight">VAR-BRUSH PRO</h1>
+            <div class="h-6 w-[1px] bg-gray-300"></div>
+            <div class="flex items-center gap-3">
+                <label class="text-[10px] font-bold text-gray-500">COLOR</label>
+                <input type="color" id="strokeColor" value="#3b82f6" class="w-8 h-8 bg-transparent border-none cursor-pointer rounded overflow-hidden">
+            </div>
+            <button id="clearBtn" class="px-3 py-1 text-xs font-bold text-red-500 hover:bg-red-50 rounded transition">CLEAR ALL</button>
+            <button id="aboutBtn" class="px-3 py-1 text-xs font-bold text-gray-400 hover:text-blue-600 rounded transition uppercase tracking-widest">About</button>
+        </div>
+        <div class="flex items-center gap-3">
+            <button id="importBtn" class="px-4 py-1.5 border border-gray-300 hover:bg-gray-50 rounded text-sm font-medium transition">Import Curve Profile</button>
+            <button id="importApplyBtn" class="px-4 py-1.5 border border-purple-400 text-purple-600 hover:bg-purple-50 rounded text-sm font-medium transition">Import &amp; Apply to All</button>
+            <button id="exportBtn" class="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-medium transition shadow-sm">Export Curve Profile</button>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-grow relative overflow-hidden bg-gray-200">
+        <canvas id="mainCanvas" class="shadow-inner"></canvas>
+        
+        <!-- Controls (Bottom Right) -->
+        <div class="absolute bottom-6 right-6 p-5 panel rounded-xl shadow-2xl flex flex-col gap-4 min-w-[240px]">
+            <div class="space-y-2">
+                <div class="flex items-center justify-between mb-2">
+                    <label class="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Canvas Mode</label>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="multiStrokeToggle" class="sr-only peer" checked>
+                        <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                        <span class="ms-3 text-[10px] font-bold text-gray-600 uppercase">Multi-Stroke</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="space-y-2 border-t pt-3">
+                <div class="flex justify-between">
+                    <label class="text-[10px] font-bold text-gray-500 uppercase text-xs">Width Multiplier</label>
+                    <span id="multiplierValue" class="text-xs font-mono text-blue-600">20</span>
+                </div>
+                <input type="range" id="widthMultiplier" min="1" max="150" value="20" class="w-full accent-blue-600">
+            </div>
+
+            <div class="space-y-2 border-t pt-3">
+                <div class="flex justify-between">
+                    <label class="text-[10px] font-bold text-gray-500 uppercase text-xs">Path Smoothness</label>
+                    <span id="smoothValue" class="text-xs font-mono text-blue-600">20%</span>
+                </div>
+                <input type="range" id="smoothFactor" min="0" max="100" value="20" class="w-full accent-blue-600">
+            </div>
+        </div>
+    </main>
+
+    <!-- Profile Editor (Bottom) -->
+    <footer class="h-44 panel border-t relative z-10 flex">
+        <div class="w-full h-full relative">
+            <div class="absolute top-3 left-6 flex items-center gap-4 z-20">
+                <div class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Width Profile Editor</div>
+                <label class="flex items-center gap-2 cursor-pointer group">
+                    <input type="checkbox" id="profileSmoothToggle" class="w-4 h-4 accent-blue-600">
+                    <span class="text-[10px] font-bold text-gray-500 uppercase group-hover:text-blue-600 transition">Curved Profile</span>
+                </label>
+                <button id="resetProfileBtn" class="text-[10px] font-bold text-red-400 hover:text-red-600 uppercase tracking-widest transition">Reset Profile</button>
+            </div>
+            <svg id="profileSvg" width="100%" height="100%" class="w-full h-full">
+                <rect width="100%" height="100%" fill="#ffffff" />
+                <line id="profileBase" x1="5%" y1="50%" x2="95%" y2="50%" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="8" />
+                <path id="profilePath" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2" stroke-linejoin="round" />
+                <g id="profilePoints"></g>
+            </svg>
+        </div>
+    </footer>
+
+    <!-- About Modal -->
+    <div id="aboutModal" class="fixed inset-0 z-50 flex items-center justify-center hidden p-4 modal-overlay">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-8 relative">
+            <button id="closeAboutTop" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl">&times;</button>
+            <h2 class="text-xl font-bold text-blue-600 mb-4">About the System</h2>
+            <div class="space-y-4 text-sm leading-relaxed text-gray-600">
+                <p>
+                    This tool introduces a new method for maintaining <strong>transferable and reproducible variable brush strokes</strong> for SVG. 
+                </p>
+                <p>
+                    Historically, variable brush strokes were non-transferrable. Here, we decouple the 1D width profile from the path coordinates.
+                </p>
+                <p>
+                    <strong>Our approach:</strong> We store the relative position of points (0 to 1) and their specific width multiplier at that location. This format allows a profile to be applied to any arbitrary SVG path, keeping the design consistent while remaining fully editable.
+                </p>
+                <p>
+                    <strong>Import Curve Profile</strong> loads a saved profile for use on new strokes only. <strong>Import &amp; Apply to All</strong> loads a profile and retroactively applies it to every existing stroke on the canvas, instantly re-styling all drawn paths.
+                </p>
+            </div>
+            <div class="mt-6 pt-6 border-t border-gray-100 flex justify-end">
+                <button id="closeAboutBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Context Menu -->
+    <div id="contextMenu" class="custom-menu panel shadow-2xl rounded-lg py-1 border border-gray-200 bg-white min-w-[180px]">
+        <button id="exportPathsBtn" class="w-full text-left px-4 py-2.5 text-sm hover:bg-blue-50 transition border-b border-gray-100">Export All (Paths)</button>
+        <button id="exportShapesBtn" class="w-full text-left px-4 py-2.5 text-sm hover:bg-blue-50 transition">Export All (Shapes)</button>
+    </div>
+
+    <script>
+        /**
+         * VarBrushEngine: Reusable class for processing variable width profiles on paths.
+         */
+        class VarBrushEngine {
+            constructor() {
+                this.defaultProfile = [
+                    { x: 0, y: 0.1 },
+                    { x: 0.2, y: 0.8 },
+                    { x: 0.8, y: 0.8 },
+                    { x: 1, y: 0.1 }
+                ];
+            }
+
+            getWidthAt(percent, profileData, isCurved) {
+                const sorted = [...profileData].sort((a, b) => a.x - b.x);
+                if (!isCurved) {
+                    let p1 = sorted[0], p2 = sorted[sorted.length - 1];
+                    for (let i = 0; i < sorted.length - 1; i++) {
+                        if (percent >= sorted[i].x && percent <= sorted[i + 1].x) {
+                            p1 = sorted[i]; p2 = sorted[i+1];
+                            break;
+                        }
+                    }
+                    if (p1 === p2) return p1.y;
+                    const t = (percent - p1.x) / (p2.x - p1.x);
+                    return p1.y + (p2.y - p1.y) * t;
+                } else {
+                    if (sorted.length < 2) return sorted[0]?.y || 0.5;
+                    let idx = 0;
+                    for (let i = 0; i < sorted.length - 1; i++) {
+                        if (percent >= sorted[i].x && percent <= sorted[i + 1].x) {
+                            idx = i;
+                            break;
+                        }
+                    }
+                    const p0 = sorted[Math.max(0, idx - 1)];
+                    const p1 = sorted[idx];
+                    const p2 = sorted[idx + 1];
+                    const p3 = sorted[Math.min(sorted.length - 1, idx + 2)];
+                    const t = (percent - p1.x) / (p2.x - p1.x);
+                    return 0.5 * (
+                        (2 * p1.y) +
+                        (-p0.y + p2.y) * t +
+                        (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t * t +
+                        (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t * t * t
+                    );
+                }
+            }
+
+            calculateOutline(points, profile, multiplier, isCurved) {
+                if (points.length < 2) return null;
+                const leftSide = [], rightSide = [];
+                let totalLength = 0;
+                const lengths = [0];
+                for (let i = 1; i < points.length; i++) {
+                    totalLength += Math.hypot(points[i].x - points[i-1].x, points[i].y - points[i-1].y);
+                    lengths.push(totalLength);
+                }
+                for (let i = 0; i < points.length; i++) {
+                    const p = points[i];
+                    let dx, dy;
+                    if (i === 0) {
+                        dx = points[i+1].x - p.x; dy = points[i+1].y - p.y;
+                    } else if (i === points.length - 1) {
+                        dx = p.x - points[i-1].x; dy = p.y - points[i-1].y;
+                    } else {
+                        dx = points[i+1].x - points[i-1].x; dy = points[i+1].y - points[i-1].y;
+                    }
+                    const angle = Math.atan2(dy, dx);
+                    const normAngle = angle + Math.PI / 2;
+                    const percent = totalLength === 0 ? 0 : lengths[i] / totalLength;
+                    const widthFactor = this.getWidthAt(percent, profile, isCurved);
+                    const halfWidth = (widthFactor * multiplier) / 2;
+                    leftSide.push({ x: p.x + Math.cos(normAngle) * halfWidth, y: p.y + Math.sin(normAngle) * halfWidth });
+                    rightSide.push({ x: p.x - Math.cos(normAngle) * halfWidth, y: p.y - Math.sin(normAngle) * halfWidth });
+                }
+                return { leftSide, rightSide };
+            }
+        }
+
+        // --- UI Application Logic ---
+
+        const engine = new VarBrushEngine();
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d');
+        const profileSvg = document.getElementById('profileSvg');
+        const profilePointsGroup = document.getElementById('profilePoints');
+        const profilePath = document.getElementById('profilePath');
+        const multiplierInput = document.getElementById('widthMultiplier');
+        const smoothInput = document.getElementById('smoothFactor');
+        const multiplierValue = document.getElementById('multiplierValue');
+        const smoothValueDisplay = document.getElementById('smoothValue');
+        const profileSmoothToggle = document.getElementById('profileSmoothToggle');
+        const multiStrokeToggle = document.getElementById('multiStrokeToggle');
+        const colorInput = document.getElementById('strokeColor');
+        const contextMenu = document.getElementById('contextMenu');
+        const aboutModal = document.getElementById('aboutModal');
+
+        let isDrawing = false;
+        let currentRawPoints = [];
+        let strokes = []; 
+        let multiplier = parseInt(multiplierInput.value);
+        let smoothingPercent = parseInt(smoothInput.value);
+        let isProfileCurved = false;
+        let profile = JSON.parse(JSON.stringify(engine.defaultProfile));
+        let draggingPoint = null;
+
+        function init() {
+            resize();
+            window.addEventListener('resize', resize);
+            canvas.addEventListener('mousedown', startDrawing);
+            window.addEventListener('mousemove', draw);
+            window.addEventListener('mouseup', endDrawing);
+            
+            canvas.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                contextMenu.style.display = 'block';
+                contextMenu.style.left = e.pageX + 'px';
+                contextMenu.style.top = e.pageY + 'px';
+            });
+            
+            window.addEventListener('click', () => contextMenu.style.display = 'none');
+            profileSvg.addEventListener('mousedown', handleProfileInteraction);
+            window.addEventListener('mousemove', handleProfileMove);
+            window.addEventListener('mouseup', () => draggingPoint = null);
+
+            multiplierInput.addEventListener('input', (e) => {
+                multiplier = parseInt(e.target.value);
+                multiplierValue.innerText = multiplier;
+                if (strokes.length > 0) strokes[strokes.length - 1].multiplier = multiplier;
+                render();
+            });
+
+            smoothInput.addEventListener('input', (e) => {
+                smoothingPercent = parseInt(e.target.value);
+                smoothValueDisplay.innerText = smoothingPercent + "%";
+                if (strokes.length > 0) {
+                   const last = strokes[strokes.length-1];
+                   last.smoothPoints = processPoints(last.rawPoints, smoothingPercent);
+                }
+                render();
+            });
+
+            profileSmoothToggle.addEventListener('change', (e) => {
+                isProfileCurved = e.target.checked;
+                renderProfile();
+                render();
+            });
+
+            document.getElementById('resetProfileBtn').addEventListener('click', () => {
+                profile = JSON.parse(JSON.stringify(engine.defaultProfile));
+                renderProfile();
+                render();
+            });
+
+            document.getElementById('clearBtn').addEventListener('click', clearCanvas);
+            document.getElementById('aboutBtn').addEventListener('click', toggleAbout);
+            document.getElementById('closeAboutTop').addEventListener('click', toggleAbout);
+            document.getElementById('closeAboutBtn').addEventListener('click', toggleAbout);
+            document.getElementById('importBtn').addEventListener('click', importProfile);
+            document.getElementById('importApplyBtn').addEventListener('click', importAndApplyProfile);
+            document.getElementById('exportBtn').addEventListener('click', exportProfile);
+            document.getElementById('exportPathsBtn').addEventListener('click', () => exportAllAsSVG('path'));
+            document.getElementById('exportShapesBtn').addEventListener('click', () => exportAllAsSVG('vector'));
+
+            renderProfile();
+        }
+
+        function toggleAbout() { aboutModal.classList.toggle('hidden'); }
+        function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight - 56 - 176; render(); }
+        function clearCanvas() { strokes = []; render(); }
+
+        function startDrawing(e) {
+            if (e.button !== 0) return;
+            if (!multiStrokeToggle.checked) strokes = [];
+            isDrawing = true;
+            currentRawPoints = [{ x: e.clientX, y: e.clientY - 56 }];
+            render();
+        }
+
+        function draw(e) {
+            if (!isDrawing) return;
+            const newPoint = { x: e.clientX, y: e.clientY - 56 };
+            const lastPoint = currentRawPoints[currentRawPoints.length - 1];
+            if (Math.hypot(newPoint.x - lastPoint.x, newPoint.y - lastPoint.y) > 1.5) {
+                currentRawPoints.push(newPoint);
+                render();
+            }
+        }
+
+        function endDrawing() {
+            if (!isDrawing) return;
+            isDrawing = false;
+            if (currentRawPoints.length < 2) return;
+            strokes.push({
+                rawPoints: [...currentRawPoints],
+                smoothPoints: processPoints(currentRawPoints, smoothingPercent),
+                color: colorInput.value,
+                multiplier: multiplier,
+                profile: JSON.parse(JSON.stringify(profile)),
+                isCurved: isProfileCurved
+            });
+            currentRawPoints = [];
+            render();
+        }
+
+        function processPoints(raw, sPercent) {
+            if (raw.length < 3) return [...raw];
+            const windowSize = Math.max(1, Math.round((sPercent / 100) * 10)); 
+            let averaged = [];
+            for (let i = 0; i < raw.length; i++) {
+                let sumX = 0, sumY = 0, count = 0;
+                for (let j = Math.max(0, i - windowSize); j <= Math.min(raw.length - 1, i + windowSize); j++) {
+                    sumX += raw[j].x; sumY += raw[j].y; count++;
+                }
+                averaged.push({ x: sumX / count, y: sumY / count });
+            }
+            let interpolated = [];
+            for (let i = 0; i < averaged.length - 1; i++) {
+                const p1 = averaged[i], p2 = averaged[i + 1], d = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                const steps = Math.max(1, Math.floor(d / 1.2)); 
+                for (let s = 0; s < steps; s++) {
+                    const t = s / steps;
+                    interpolated.push({ x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t });
+                }
+            }
+            interpolated.push(averaged[averaged.length - 1]);
+            return interpolated;
+        }
+
+        function render() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            strokes.forEach(s => drawVariableStroke(ctx, s));
+            if (isDrawing && currentRawPoints.length > 1) {
+                drawVariableStroke(ctx, {
+                    smoothPoints: processPoints(currentRawPoints, smoothingPercent),
+                    color: colorInput.value, multiplier, profile, isCurved: isProfileCurved
+                });
+            }
+        }
+
+        function drawVariableStroke(context, stroke) {
+            const outline = engine.calculateOutline(stroke.smoothPoints, stroke.profile, stroke.multiplier, stroke.isCurved);
+            if (!outline) return;
+            context.fillStyle = stroke.color;
+            context.beginPath();
+            context.moveTo(outline.leftSide[0].x, outline.leftSide[0].y);
+            for (let p of outline.leftSide) context.lineTo(p.x, p.y);
+            for (let i = outline.rightSide.length - 1; i >= 0; i--) context.lineTo(outline.rightSide[i].x, outline.rightSide[i].y);
+            context.closePath(); context.fill();
+        }
+
+        function renderProfile() {
+            profilePointsGroup.innerHTML = '';
+            const w = profileSvg.clientWidth, h = profileSvg.clientHeight;
+            const px = w * 0.05, dw = w * 0.9;
+            const sorted = [...profile].sort((a, b) => a.x - b.x);
+            const resolution = 120;
+            let dTop = "", dBottom = "";
+            for (let i = 0; i <= resolution; i++) {
+                const pct = i / resolution, x = px + pct * dw, yVal = engine.getWidthAt(pct, profile, isProfileCurved), yOff = yVal * h/2.5;
+                const cmd = i === 0 ? "M" : "L";
+                dTop += `${cmd} ${x} ${h/2 - yOff} `;
+                dBottom = `${cmd} ${x} ${h/2 + yOff} ` + dBottom;
+            }
+            profilePath.setAttribute('d', dTop + dBottom + ' Z');
+            sorted.forEach(p => {
+                const x = px + p.x * dw, yVal = engine.getWidthAt(p.x, profile, isProfileCurved), yOff = yVal * h/2.5;
+                const isFixed = (p.x === 0 || p.x === 1);
+                const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                line.setAttribute('x1', x); line.setAttribute('y1', h/2 - yOff); line.setAttribute('x2', x); line.setAttribute('y2', h/2 + yOff);
+                line.setAttribute('stroke', isFixed ? '#000' : '#93c5fd'); line.setAttribute('stroke-width', '2');
+                profilePointsGroup.appendChild(line);
+                const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                c.setAttribute('cx', x); c.setAttribute('cy', h/2); c.setAttribute('r', 7);
+                c.setAttribute('class', isFixed ? 'profile-point profile-point-fixed' : 'profile-point');
+                c.addEventListener('mousedown', (e) => { e.stopPropagation(); draggingPoint = p; });
+                c.addEventListener('dblclick', (e) => {
+                    e.stopPropagation();
+                    if (!isFixed) {
+                        profile = profile.filter(pt => pt !== p);
+                        renderProfile(); render();
+                    }
+                });
+                profilePointsGroup.appendChild(c);
+            });
+        }
+
+        function handleProfileInteraction(e) {
+            const rect = profileSvg.getBoundingClientRect(), w = rect.width, px = w * 0.05, dw = w * 0.9;
+            const xPercent = ((e.clientX - rect.left) - px) / dw;
+            if (xPercent >= 0 && xPercent <= 1) {
+                const existing = profile.find(p => Math.abs(p.x - xPercent) < 0.02);
+                if (!existing) {
+                    const newPoint = { x: xPercent, y: engine.getWidthAt(xPercent, profile, isProfileCurved) };
+                    profile.push(newPoint); draggingPoint = newPoint; renderProfile(); render();
+                }
+            }
+        }
+
+        function handleProfileMove(e) {
+            if (!draggingPoint) return;
+            const rect = profileSvg.getBoundingClientRect(), h = rect.height;
+            const yFactor = Math.min(1.5, Math.max(0, Math.abs((e.clientY - rect.top) - h/2) / (h/2.5)));
+            draggingPoint.y = yFactor;
+            renderProfile(); render();
+        }
+
+        function exportProfile() {
+            const blob = new Blob([JSON.stringify({ multiplier, profile, isProfileCurved }, null, 2)], {type: 'application/json'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'curve-profile.json'; a.click();
+        }
+
+        function importProfile() {
+            const input = document.createElement('input'); input.type = 'file'; input.accept = '.json';
+            input.onchange = e => {
+                const reader = new FileReader();
+                reader.onload = ev => {
+                    const data = JSON.parse(ev.target.result);
+                    profile = data.profile; multiplier = data.multiplier; isProfileCurved = !!data.isProfileCurved;
+                    profileSmoothToggle.checked = isProfileCurved; multiplierInput.value = multiplier; multiplierValue.innerText = multiplier;
+                    renderProfile(); render();
+                };
+                reader.readAsText(e.target.files[0]);
+            };
+            input.click();
+        }
+
+        function importAndApplyProfile() {
+            const input = document.createElement('input'); input.type = 'file'; input.accept = '.json';
+            input.onchange = e => {
+                const reader = new FileReader();
+                reader.onload = ev => {
+                    const data = JSON.parse(ev.target.result);
+                    profile = data.profile; multiplier = data.multiplier; isProfileCurved = !!data.isProfileCurved;
+                    profileSmoothToggle.checked = isProfileCurved; multiplierInput.value = multiplier; multiplierValue.innerText = multiplier;
+                    strokes.forEach(s => {
+                        s.profile = JSON.parse(JSON.stringify(data.profile));
+                        s.multiplier = data.multiplier;
+                        s.isCurved = !!data.isProfileCurved;
+                    });
+                    renderProfile(); render();
+                };
+                reader.readAsText(e.target.files[0]);
+            };
+            input.click();
+        }
+
+        function exportAllAsSVG(mode) {
+            if (strokes.length === 0) return;
+            let content = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${canvas.width} ${canvas.height}">`;
+            strokes.forEach(s => {
+                if (mode === 'path') {
+                    let d = `M ${s.smoothPoints[0].x} ${s.smoothPoints[0].y}`;
+                    for (let i = 1; i < s.smoothPoints.length; i++) d += ` L ${s.smoothPoints[i].x} ${s.smoothPoints[i].y}`;
+                    content += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2"/>`;
+                } else {
+                    const outline = engine.calculateOutline(s.smoothPoints, s.profile, s.multiplier, s.isCurved);
+                    if (!outline) return;
+                    let d = `M ${outline.leftSide[0].x} ${outline.leftSide[0].y}`;
+                    for (let p of outline.leftSide) d += ` L ${p.x} ${p.y}`;
+                    for (let i = outline.rightSide.length - 1; i >= 0; i--) d += ` L ${outline.rightSide[i].x} ${outline.rightSide[i].y}`;
+                    d += ' Z'; content += `<path d="${d}" fill="${s.color}"/>`;
+                }
+            });
+            content += `</svg>`;
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], {type: 'image/svg+xml'}));
+            a.download = `varbrush-${mode}.svg`; a.click();
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
