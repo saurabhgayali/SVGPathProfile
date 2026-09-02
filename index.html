@@ -155,87 +155,10 @@
         <button id="exportShapesBtn" class="w-full text-left px-4 py-2.5 text-sm hover:bg-blue-50 transition">Export All (Shapes)</button>
     </div>
 
+    <!-- Load VarBrushEngine library -->
+    <script src="varbrushengine.js"></script>
+
     <script>
-        /**
-         * VarBrushEngine: Reusable class for processing variable width profiles on paths.
-         */
-        class VarBrushEngine {
-            constructor() {
-                this.defaultProfile = [
-                    { x: 0, y: 0.1 },
-                    { x: 0.2, y: 0.8 },
-                    { x: 0.8, y: 0.8 },
-                    { x: 1, y: 0.1 }
-                ];
-            }
-
-            getWidthAt(percent, profileData, isCurved) {
-                const sorted = [...profileData].sort((a, b) => a.x - b.x);
-                if (!isCurved) {
-                    let p1 = sorted[0], p2 = sorted[sorted.length - 1];
-                    for (let i = 0; i < sorted.length - 1; i++) {
-                        if (percent >= sorted[i].x && percent <= sorted[i + 1].x) {
-                            p1 = sorted[i]; p2 = sorted[i+1];
-                            break;
-                        }
-                    }
-                    if (p1 === p2) return p1.y;
-                    const t = (percent - p1.x) / (p2.x - p1.x);
-                    return p1.y + (p2.y - p1.y) * t;
-                } else {
-                    if (sorted.length < 2) return sorted[0]?.y || 0.5;
-                    let idx = 0;
-                    for (let i = 0; i < sorted.length - 1; i++) {
-                        if (percent >= sorted[i].x && percent <= sorted[i + 1].x) {
-                            idx = i;
-                            break;
-                        }
-                    }
-                    const p0 = sorted[Math.max(0, idx - 1)];
-                    const p1 = sorted[idx];
-                    const p2 = sorted[idx + 1];
-                    const p3 = sorted[Math.min(sorted.length - 1, idx + 2)];
-                    const t = (percent - p1.x) / (p2.x - p1.x);
-                    return 0.5 * (
-                        (2 * p1.y) +
-                        (-p0.y + p2.y) * t +
-                        (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t * t +
-                        (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t * t * t
-                    );
-                }
-            }
-
-            calculateOutline(points, profile, multiplier, isCurved) {
-                if (points.length < 2) return null;
-                const leftSide = [], rightSide = [];
-                let totalLength = 0;
-                const lengths = [0];
-                for (let i = 1; i < points.length; i++) {
-                    totalLength += Math.hypot(points[i].x - points[i-1].x, points[i].y - points[i-1].y);
-                    lengths.push(totalLength);
-                }
-                for (let i = 0; i < points.length; i++) {
-                    const p = points[i];
-                    let dx, dy;
-                    if (i === 0) {
-                        dx = points[i+1].x - p.x; dy = points[i+1].y - p.y;
-                    } else if (i === points.length - 1) {
-                        dx = p.x - points[i-1].x; dy = p.y - points[i-1].y;
-                    } else {
-                        dx = points[i+1].x - points[i-1].x; dy = points[i+1].y - points[i-1].y;
-                    }
-                    const angle = Math.atan2(dy, dx);
-                    const normAngle = angle + Math.PI / 2;
-                    const percent = totalLength === 0 ? 0 : lengths[i] / totalLength;
-                    const widthFactor = this.getWidthAt(percent, profile, isCurved);
-                    const halfWidth = (widthFactor * multiplier) / 2;
-                    leftSide.push({ x: p.x + Math.cos(normAngle) * halfWidth, y: p.y + Math.sin(normAngle) * halfWidth });
-                    rightSide.push({ x: p.x - Math.cos(normAngle) * halfWidth, y: p.y - Math.sin(normAngle) * halfWidth });
-                }
-                return { leftSide, rightSide };
-            }
-        }
-
         // --- UI Application Logic ---
 
         const engine = new VarBrushEngine();
